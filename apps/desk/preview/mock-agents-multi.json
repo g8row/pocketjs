@@ -1,0 +1,162 @@
+{
+  "_comment": "Multi-machine, multi-harness preview mock for AGENTS and USAGE panes.",
+  "layout": {
+    "panes": ["board", "deck", "agents", "usage", "music", "settings"],
+    "accent": "#a8c7fa",
+    "flash": true,
+    "approvals": true
+  },
+  "host": { "os": "linux", "name": "workstation", "screen": "active" },
+  "clock": { "h": 14, "m": 56, "date": "mon 23 nov" },
+  "tablet": { "battery": 76, "charging": true },
+  "agents": {
+    "hooks": true,
+    "harnesses": ["claude", "gemini", "opencode"],
+    "hosts": ["buildbox", "workstation", "gpu01"],
+    "remote": { "ssh": true, "lan": true },
+    "counts": { "waiting": 1, "working": 1, "done": 1, "idle": 0 },
+    "alert": { "seq": 1, "session": "gemini:buildbox:g1", "name": "api@buildbox", "harness": "gemini", "host": "buildbox", "remote": true, "reason": "allow run_shell_command?", "at": 0 },
+    "pending": null,
+    "sessions": [
+      {
+        "id": "gemini:buildbox:g1",
+        "harness": "gemini",
+        "host": "buildbox",
+        "sshHost": "buildbox",
+        "remote": true,
+        "name": "api",
+        "label": "api@buildbox",
+        "cwd": "~/srv/api",
+        "state": "working",
+        "detail": "run_shell_command: bun test",
+        "up": "14m",
+        "model": "gemini-2.5-pro",
+        "context": "92k",
+        "contextPct": 9,
+        "ctx": "92k / 1M",
+        "prompt": "profile the query planner on buildbox and fix the N+1",
+        "reply": "Batched the user-lookup query into a single WHERE id = ANY($1) join. P95 dropped from 420ms to 18ms in the benchmark; running the full integration suite now.",
+        "now": { "text": "Running a command", "sub": "$ bun test packages/api" },
+        "steps": [
+          { "t": "read_file query.ts", "fail": false },
+          { "t": "replace query.ts", "fail": false },
+          { "t": "run_shell_command bench", "fail": false }
+        ],
+        "changed": ["query.ts", "query.test.ts"],
+        "question": null,
+        "plan": "",
+        "held": null
+      },
+      {
+        "id": "c1",
+        "harness": "claude",
+        "host": "workstation",
+        "sshHost": "workstation",
+        "remote": false,
+        "name": "pocketdeck",
+        "label": "pocketdeck",
+        "cwd": "~/src/pocketdeck",
+        "state": "done",
+        "detail": "finished",
+        "up": "1h",
+        "took": "48s",
+        "model": "sonnet-4-6",
+        "context": "64k",
+        "contextPct": 32,
+        "ctx": "64k / 200k",
+        "prompt": "add multi-harness support to agents pane",
+        "reply": "Wired Claude Code, Gemini CLI, and OpenCode into POST /agent.",
+        "now": { "text": "Finished", "sub": "" },
+        "steps": [],
+        "changed": ["agents.ts", "harnesses.ts"],
+        "question": null,
+        "plan": "",
+        "held": null
+      },
+      {
+        "id": "opencode:gpu01:oc1",
+        "harness": "opencode",
+        "host": "gpu01",
+        "sshHost": "gpu01",
+        "remote": true,
+        "name": "trainer",
+        "label": "trainer@gpu01",
+        "cwd": "~/ml/trainer",
+        "state": "waiting",
+        "detail": "allow bash: nvidia-smi?",
+        "up": "32m",
+        "model": "sonnet-4-6",
+        "context": "48k",
+        "contextPct": 24,
+        "ctx": "48k / 200k",
+        "prompt": "check VRAM usage before launching sweep",
+        "reply": "Ready to check GPU memory on gpu01.",
+        "now": { "text": "Allow bash?", "sub": "" },
+        "steps": [],
+        "changed": [],
+        "question": null,
+        "plan": "",
+        "held": {
+          "id": "p9",
+          "kind": "permission",
+          "tool": "bash",
+          "command": "nvidia-smi --query-gpu=memory.used,memory.total --format=csv",
+          "why": "Check free VRAM before starting training run.",
+          "left": 18
+        }
+      }
+    ]
+  },
+  "agentsTick": {
+    "ago": { "c1": "3m" },
+    "left": 18,
+    "held": { "opencode:gpu01:oc1": 18 },
+    "run": { "gemini:buildbox:g1": "12s" }
+  },
+  "usage": {
+    "hour": 14,
+    "bars": [0, 0, 0, 0, 0, 0, 0, 1, 3, 2, 4, 6, 5, 7, 8, 2, 0, 0, 0, 0, 0, 0, 0, 0],
+    "peak": "148.2k",
+    "output": "212.4k",
+    "input": "46.8m",
+    "cacheHit": 96,
+    "messages": 198,
+    "sessions": 5,
+    "lastHour": "148.2k",
+    "model": "sonnet-4-6",
+    "byHarness": [
+      { "name": "claude", "out": "132.0k", "pct": 62 },
+      { "name": "gemini", "out": "55.2k", "pct": 26 },
+      { "name": "opencode", "out": "25.2k", "pct": 12 }
+    ],
+    "byHost": [
+      { "name": "workstation", "out": "132.0k", "pct": 62 },
+      { "name": "buildbox", "out": "55.2k", "pct": 26 },
+      { "name": "gpu01", "out": "25.2k", "pct": 12 }
+    ],
+    "projects": [
+      { "name": "pocketdeck", "out": "132.0k", "pct": 62 },
+      { "name": "api@buildbox", "out": "55.2k", "pct": 26 },
+      { "name": "trainer@gpu01", "out": "25.2k", "pct": 12 }
+    ],
+    "days": [
+      { "d": "tue", "out": 84000 },
+      { "d": "wed", "out": 120000 },
+      { "d": "thu", "out": 95000 },
+      { "d": "fri", "out": 165000 },
+      { "d": "sat", "out": 42000 },
+      { "d": "sun", "out": 68000 },
+      { "d": "mon", "out": 212400 }
+    ],
+    "projects7d": [
+      { "name": "pocketdeck", "out": "440.0k", "pct": 56 },
+      { "name": "api@buildbox", "out": "210.0k", "pct": 27 },
+      { "name": "trainer@gpu01", "out": "136.4k", "pct": 17 }
+    ],
+    "byHarness7d": [
+      { "name": "claude", "out": "440.0k", "pct": 56 },
+      { "name": "gemini", "out": "210.0k", "pct": 27 },
+      { "name": "opencode", "out": "136.4k", "pct": 17 }
+    ]
+  }
+}

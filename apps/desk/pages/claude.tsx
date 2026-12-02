@@ -23,8 +23,8 @@ import { act, desk, linkConnected } from "../link.ts";
 import { accent } from "../theme.ts";
 import { gesture } from "../pager.tsx";
 import { Morph } from "../shapes.tsx";
-import { Btn, C, KV, PANE_X, PANE_Y, PH, PW, TBar, TBox } from "../ui.tsx";
-import { createCountdown, fit, hostOs, lower, selected, setSelected, setShown, shown, textW, wrapPx } from "./claude-lib.ts";
+import { Btn, C, Icon, KV, PANE_X, PANE_Y, PH, PW, TBar, TBox } from "../ui.tsx";
+import { agentsStore, agentsTickStore, createCountdown, fit, harnessIcon, hostOs, lower, selected, setSelected, setShown, shown, textW, wrapPx } from "./claude-lib.ts";
 
 export { AttentionLayer, PermissionSheet } from "./claude-layers.tsx";
 
@@ -202,15 +202,16 @@ const stateColor = (st: string) => (st === "waiting" ? C.wait : st === "working"
  *  re-sorts by state. */
 const seen: string[] = [];
 function stableSessions(): any[] {
-  const list = (desk.claude?.sessions ?? []) as any[];
+  const list = (agentsStore().sessions ?? []) as any[];
   for (const s of list) if (!seen.includes(s.id)) seen.push(s.id);
   return list.slice().sort((a, b) => seen.indexOf(a.id) - seen.indexOf(b.id));
 }
 
 // ---- chips -----------------------------------------------------------------------------------
 
-const chipName = (s: any): string => lower(s.name) || "session";
+const chipName = (s: any): string => lower(s.label || (s.remote && s.host ? `${s.name}@${s.host}` : s.name)) || "session";
 const chipNote = (s: any): string => (s.state !== "waiting" ? "" : s.question ? "asks" : s.plan ? "plan" : s.held ? "allow?" : "needs you");
+const showHarnessIcon = (s: any): boolean => !!s.harness && lower(s.harness) !== "claude";
 
 /** A session chip: the kit's Chip, plus a spinning shape while the session works. */
 function SessionChip(props: { s: any; on: () => boolean; maxLabel: () => number; active: Active }) {
@@ -237,6 +238,9 @@ function SessionChip(props: { s: any; on: () => boolean; maxLabel: () => number;
     >
       <Show when={props.s.state === "working"} fallback={<View class="w-[7] h-[7] rounded-[2]" style={{ bgColor: stateColor(props.s.state) }} />}>
         <Morph size={10} layers={2} spin={() => 4} color={accent} active={props.active} />
+      </Show>
+      <Show when={showHarnessIcon(props.s)}>
+        <Icon name={harnessIcon(props.s.harness)} size="xs" color={wait() ? C.wait : props.on() ? C.fg : C.mute} />
       </Show>
       <Text class="text-sm" style={{ textColor: wait() ? C.wait : props.on() ? "#ffffff" : C.soft }}>
         {fit(chipName(props.s), props.maxLabel(), 14)}
@@ -276,7 +280,7 @@ function Chips(props: { sel: S; active: Active; open: () => boolean; setOpen: (v
   // border 2, plus the note ("asks") and its gap; the "+N" chip takes its share first.
   const cap = createMemo(() => {
     const l = list();
-    const chrome = l.map((x) => 38 + (chipNote(x) ? textW(chipNote(x), 12, true) + 6 : 0));
+    const chrome = l.map((x) => 38 + (showHarnessIcon(x) ? 14 : 0) + (chipNote(x) ? textW(chipNote(x), 12, true) + 6 : 0));
     const plus = hidden().length ? PLUS_W(hidden().length) + 6 : 0;
     const avail = IN_W - plus - 6 * (l.length - 1) - chrome.reduce((x, y) => x + y, 0);
     const want = l.map((x) => textW(chipName(x), 14));
@@ -372,9 +376,11 @@ function Conversation(props: { s: S; active: Active; onRead: () => void }) {
   const ask = createMemo(() => wrapPx(`you › ${s().prompt || "–"}`, LEFT_IN, 12, { mono: true, max: 2 }));
   const askH = () => ask().length * 14 + 6;
   const reply = createMemo(() => wrapPx(s().reply || (s().state === "working" ? "…" : "no reply yet"), LEFT_IN - SCROLL_GUTTER, 14, { max: 120 }));
-  const title = () => fit((s().name || "session").toUpperCase(), LEFT_W - 90, 12, true);
+  const rightTag = () => (s().harness ? `${lower(s().harness)} · reply` : "reply");
+  const headText = () => (s().remote && s().host ? `${s().name || "session"} · ${s().host}` : s().name || "session");
+  const title = () => fit(headText().toUpperCase(), LEFT_W - textW(rightTag(), 12, true) - 36, 12, true);
   return (
-    <TBox title={title()} right="reply" w={LEFT_W} h={MAIN_H} color={C.wait} hot={s().state === "waiting"}>
+    <TBox title={title()} right={rightTag()} w={LEFT_W} h={MAIN_H} color={C.wait} hot={s().state === "waiting"}>
       <Text class="text-xs font-bold leading-[14]" style={{ width: LEFT_IN, height: askH(), textColor: C.mute }}>
         {ask().join("\n")}
       </Text>
@@ -418,7 +424,7 @@ function createAnswers(s: S) {
     setPicks(next);
   };
   const last = () => qi() >= qs().length - 1;
-  const submit = () => act("claude.answer", { id: s().held?.id, answers: qs().map((_, i) => picks()[i] ?? []) });
+  const submit = () => act("agent.answer", { id: s().held?.id, answers: qs().map((_, i) => picks()[i] ?? []) });
   return { qi, setQi, qs, q, mine, toggle, last, submit };
 }
 type Answers = ReturnType<typeof createAnswers>;
@@ -431,7 +437,8 @@ function QuestionBody(props: { a: Answers; s: S; active: Active }) {
   const a = props.a;
   const qLines = createMemo(() => wrapPx(a.q().q || "a question for you", LEFT_IN, 16, { max: 3 }));
   const boxH = () => BOX_V + qLines().length * 20;
-  const title = () => fit(a.q().header ? `CLAUDE ASKS · ${a.q().header.toUpperCase()}` : "CLAUDE ASKS", LEFT_W - 70, 12, true);
+  const who = () => (props.s().harness ? `${String(props.s().harness).toUpperCase()} ASKS` : "AGENT ASKS");
+  const title = () => fit(a.q().header ? `${who()} · ${a.q().header.toUpperCase()}` : who(), LEFT_W - 70, 12, true);
   const opts = () => (a.q().options ?? []) as any[];
   return (
     <View class="flex-col" style={{ width: LEFT_W, height: MAIN_H, gap: GAP }}>
@@ -563,10 +570,10 @@ function NowCard(props: { s: S }) {
   const wait = () => st() === "waiting";
   const right = (): string => {
     if (done() || idle()) {
-      const ago = desk.claudeTick?.ago?.[s().id];
+      const ago = agentsTickStore().ago?.[s().id];
       return ago ? `${ago} ago` : "";
     }
-    return desk.claudeTick?.run?.[s().id] ?? s().up ?? "";
+    return agentsTickStore().run?.[s().id] ?? s().up ?? "";
   };
   const head = createMemo(() =>
     wrapPx(done() ? (s().took ? `took ${s().took}` : "finished") : idle() ? "idle" : lower(s().now?.text || s().detail || "working"), SIDE_IN, 16, { max: 2 }),
@@ -660,9 +667,9 @@ function PlanSide(props: { s: S }) {
   return (
     <Decide title="PLAN READY" right={held() ? `${cd.left()}s` : undefined} lines={lines} frac={held() ? cd.frac : undefined}>
       <Show when={held()}>
-        <Btn label="keep planning" w={SIDE_W} onPress={() => act("claude.permit", { id: h().id, allow: false })} />
-        <Btn label="auto-accept edits" w={SIDE_W} onPress={() => act("claude.permit", { id: h().id, allow: true, mode: "acceptEdits" })} />
-        <Btn label="approve" kind="wait" w={SIDE_W} onPress={() => act("claude.permit", { id: h().id, allow: true })} />
+        <Btn label="keep planning" w={SIDE_W} onPress={() => act("agent.permit", { id: h().id, allow: false })} />
+        <Btn label="auto-accept edits" w={SIDE_W} onPress={() => act("agent.permit", { id: h().id, allow: true, mode: "acceptEdits" })} />
+        <Btn label="approve" kind="wait" w={SIDE_W} onPress={() => act("agent.permit", { id: h().id, allow: true })} />
       </Show>
     </Decide>
   );
@@ -672,15 +679,15 @@ function PermissionSide(props: { s: S }) {
   const h = () => props.s().held ?? {};
   const cd = createCountdown(() => props.s().id, () => props.s().held);
   const lines = createMemo(() =>
-    wrapPx(`${lower(props.s().name) || "claude"} wants to run ${lower(h().tool) || "a tool"}.`, SIDE_IN, 12, { mono: true, max: 5 }),
+    wrapPx(`${lower(props.s().label || props.s().name) || "agent"} wants to run ${lower(h().tool) || "a tool"}.`, SIDE_IN, 12, { mono: true, max: 5 }),
   );
   const half = (SIDE_W - 6) / 2;
   return (
     <Decide title="PERMISSION" right={`${cd.left()}s`} lines={lines} frac={cd.frac}>
-      <Btn label="always allow" w={SIDE_W} onPress={() => act("claude.permit", { id: h().id, allow: true, always: true })} />
+      <Btn label="always allow" w={SIDE_W} onPress={() => act("agent.permit", { id: h().id, allow: true, always: true })} />
       <View class="flex-row gap-[6]">
-        <Btn label="deny" w={half} onPress={() => act("claude.permit", { id: h().id, allow: false })} />
-        <Btn label="allow" kind="wait" w={half} onPress={() => act("claude.permit", { id: h().id, allow: true })} />
+        <Btn label="deny" w={half} onPress={() => act("agent.permit", { id: h().id, allow: false })} />
+        <Btn label="allow" kind="wait" w={half} onPress={() => act("agent.permit", { id: h().id, allow: true })} />
       </View>
     </Decide>
   );
@@ -690,14 +697,24 @@ function PermissionSide(props: { s: S }) {
 
 function Bar(props: { s: S; reading: () => boolean; setReading: (v: boolean) => void; peekLabel: () => string; peek: () => boolean; setPeek: (v: boolean) => void }) {
   const s = props.s;
-  const used = () => (props.reading() ? 90 + 6 : 0) + 112 + (props.peekLabel() ? 6 + 24 + textW(props.peekLabel(), 14) : 0) + 10;
-  const meta = () => fit([s().model, s().cwd].filter(Boolean).join(" · "), IN_W - used(), 12, true);
+  const showSsh = () => !!s().remote && !props.reading() && !props.peekLabel();
+  const used = () =>
+    (props.reading() ? 90 + 6 : 0) +
+    112 +
+    (showSsh() ? 72 + 6 : 0) +
+    (props.peekLabel() ? 6 + 24 + textW(props.peekLabel(), 14) : 0) +
+    10;
+  const where = () => (s().remote && s().host ? `@${s().host}` : s().cwd);
+  const meta = () => fit([s().model, where()].filter(Boolean).join(" · "), IN_W - used(), 12, true);
   return (
     <View class="flex-row items-center gap-[6]" style={{ height: BAR_H, width: IN_W }}>
       <Show when={props.reading()}>
         <Btn label="back" icon="arrow-left" onPress={() => props.setReading(false)} />
       </Show>
-      <Btn label="copy reply" icon="copy" kind={props.reading() || s().state === "waiting" ? "default" : "primary"} onPress={() => act("claude.copy", { session: s().id })} />
+      <Btn label="copy reply" icon="copy" kind={props.reading() || s().state === "waiting" ? "default" : "primary"} onPress={() => act("agent.copy", { session: s().id })} />
+      <Show when={showSsh()}>
+        <Btn label="ssh" icon="terminal" onPress={() => act("agent.terminal", { session: s().id })} />
+      </Show>
       <Show when={!props.reading() && props.peekLabel()}>
         <Btn label={props.peekLabel()} onPress={() => props.setPeek(!props.peek())} />
       </Show>
@@ -713,20 +730,24 @@ function Bar(props: { s: S; reading: () => boolean; setReading: (v: boolean) => 
 // ---- empty state ----------------------------------------------------------------------------------
 
 function Empty(props: { active: Active }) {
-  const hooks = () => desk.claude?.hooks !== false;
+  const ag = () => agentsStore();
+  const list = () => (Array.isArray(ag().harnesses) ? (ag().harnesses as string[]) : []);
+  const hooks = () => list().length > 0 || ag().hooks === true;
+  const hookLabel = () => (list().length > 0 ? list().join(" · ") : ag().hooks ? "installed" : "not installed");
+  const remoteLabel = () => (ag().remote?.lan ? "ssh + lan" : "ssh :7778");
   return (
     <View class="flex-col items-center justify-center gap-[10]" style={{ width: PW, height: PH }}>
       <Morph size={44} layers={4} morph={() => 0.5 + 0.5 * Math.sin(Date.now() / 1400)} spin={() => 0.4} color={() => "#262626"} active={props.active} />
       <Text class="text-xl" style={{ textColor: C.fg }}>
-        no claude sessions
+        no active agents
       </Text>
       <Text class="text-xs font-bold" style={{ textColor: C.mute }}>
-        {fit(`start one on ${hostOs()} and it shows up here`, IN_W, 12, true)}
+        {fit(`start one on ${hostOs()} or over ssh`, IN_W, 12, true)}
       </Text>
       <View class="h-[2]" />
-      <TBox title="DECKD" right={hooks() ? "ok" : "setup"} hot={!hooks()} color={C.wait} w={236}>
-        <KV k="hooks" kw={56} v={hooks() ? "installed" : "not installed"} color={hooks() ? C.ok : C.wait} />
-        <KV k="host" kw={56} v={fit(`${lower(desk.host?.name) || "–"} · ${hostOs()}`, 150, 12, true)} />
+      <TBox title="DECKD" right={hooks() ? "ready" : "setup"} hot={!hooks()} color={C.wait} w={252}>
+        <KV k="hooks" kw={56} v={fit(hookLabel(), 166, 12, true)} color={hooks() ? C.ok : C.wait} />
+        <KV k="remote" kw={56} v={remoteLabel()} />
         <KV k="link" kw={56} v={linkConnected() ? "connected" : "offline"} color={linkConnected() ? C.fg : C.rose} />
       </TBox>
     </View>
@@ -735,8 +756,8 @@ function Empty(props: { active: Active }) {
 
 // ---- the page --------------------------------------------------------------------------------------
 
-export function ClaudePage(props: { active: Active }) {
-  const sessions = () => (desk.claude?.sessions ?? []) as any[];
+export function AgentsPage(props: { active: Active }) {
+  const sessions = () => (agentsStore().sessions ?? []) as any[];
   // tapped chip, else a session that needs you, else stay on the one shown
   // (deckd re-sorts by activity; following its first entry made the page jump)
   const sel = createMemo(
@@ -833,4 +854,6 @@ export function ClaudePage(props: { active: Active }) {
     </Show>
   );
 }
+
+export const ClaudePage = AgentsPage;
 

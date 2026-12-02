@@ -18,7 +18,7 @@ import { Rail } from "./rail.tsx";
 import { PW } from "./ui.tsx";
 import { BoardPage } from "./pages/board.tsx";
 import { DeckPage } from "./pages/deck.tsx";
-import { AttentionLayer, ClaudePage, PermissionSheet } from "./pages/claude.tsx";
+import { AttentionLayer, AgentsPage, PermissionSheet } from "./pages/claude.tsx";
 import { UsagePage } from "./pages/usage.tsx";
 import { MusicPage } from "./pages/music.tsx";
 import { SettingsPage } from "./pages/settings.tsx";
@@ -34,23 +34,24 @@ configureTouch({ tapMaxFrames: 60 });
 // bakes every codepoint it sees in source literals.
 void CHARSET;
 
-const DEFAULT_PANES = ["board", "deck", "claude", "usage", "music", "settings"];
+const DEFAULT_PANES = ["board", "deck", "agents", "usage", "music", "settings"];
 const KNOWN = new Set(DEFAULT_PANES);
-const LABEL: Record<string, string> = { board: "BOARD", deck: "DECK", claude: "CLAUDE", usage: "USAGE", music: "MUSIC", settings: "SETTINGS" };
+const LABEL: Record<string, string> = { board: "BOARD", deck: "DECK", agents: "AGENTS", usage: "USAGE", music: "MUSIC", settings: "SETTINGS" };
 
 function Shell(props: { panes: string[] }) {
   const panes = props.panes;
   const pager = createPager(panes.length, PW);
   const on_ = (i: number) => () => pager.page() === i || pager.dragging();
-  const claudeIdx = panes.indexOf("claude");
-  const waiting = () => (desk.claude?.counts?.waiting ?? 0) > 0;
+  const agentsIdx = panes.indexOf("agents");
+  const waiting = () => ((desk.agents ?? desk.claude)?.counts?.waiting ?? 0) > 0;
   // deckd (or Deck Studio's "show" button) can jump to a pane
   createEffect(
     on(
       () => desk.nav?.seq,
       (seq) => {
         if (seq === undefined) return;
-        const i = panes.indexOf(desk.nav.pane);
+        const target = desk.nav.pane === "claude" ? "agents" : desk.nav.pane;
+        const i = panes.indexOf(target);
         if (i >= 0) pager.go(i);
       },
       { defer: true },
@@ -62,8 +63,8 @@ function Shell(props: { panes: string[] }) {
         return <BoardPage active={on_(i)} />;
       case "deck":
         return <DeckPage active={on_(i)} />;
-      case "claude":
-        return <ClaudePage active={on_(i)} />;
+      case "agents":
+        return <AgentsPage active={on_(i)} />;
       case "usage":
         return <UsagePage active={on_(i)} />;
       case "music":
@@ -86,11 +87,11 @@ function Shell(props: { panes: string[] }) {
             >
               <Text
                 class="text-xs font-bold tracking-wide"
-                style={{ textColor: name === "claude" && waiting() ? accent() : pager.page() === i() ? "#ffffff" : "#8a8a8a" }}
+                style={{ textColor: name === "agents" && waiting() ? accent() : pager.page() === i() ? "#ffffff" : "#8a8a8a" }}
               >
                 {LABEL[name] ?? name.toUpperCase()}
               </Text>
-              <View class="absolute w-[16] h-[2] rounded-[1]" style={{ insetB: 0, bgColor: pager.page() === i() || (name === "claude" && waiting()) ? accent() : "#0a0a0a" }} />
+              <View class="absolute w-[16] h-[2] rounded-[1]" style={{ insetB: 0, bgColor: pager.page() === i() || (name === "agents" && waiting()) ? accent() : "#0a0a0a" }} />
             </View>
           )}
         </For>
@@ -108,8 +109,8 @@ function Shell(props: { panes: string[] }) {
           ))}
         </pager.Track>
       </View>
-      <AttentionLayer onOpen={() => claudeIdx >= 0 && pager.go(claudeIdx)} onClaude={() => pager.page() === claudeIdx} />
-      <PermissionSheet onClaude={() => pager.page() === claudeIdx} onOpen={() => claudeIdx >= 0 && pager.go(claudeIdx)} />
+      <AttentionLayer onOpen={() => agentsIdx >= 0 && pager.go(agentsIdx)} onClaude={() => pager.page() === agentsIdx} />
+      <PermissionSheet onClaude={() => pager.page() === agentsIdx} onOpen={() => agentsIdx >= 0 && pager.go(agentsIdx)} />
     </View>
   );
 }
@@ -122,7 +123,8 @@ export default function Desk() {
     // A layout from before the redesign (home/pulse/focus/system) gets the new default order.
     const raw = (desk.layout?.panes ?? DEFAULT_PANES) as string[];
     if (raw.some((p) => ["home", "pulse", "focus", "system"].includes(p))) return DEFAULT_PANES.join(",");
-    const list = [...new Set(raw.filter((p) => KNOWN.has(p)))];
+    const mapped = raw.map((p) => (p === "claude" ? "agents" : p));
+    const list = [...new Set(mapped.filter((p) => KNOWN.has(p)))];
     return (list.length ? list : DEFAULT_PANES).join(",");
   });
   return (

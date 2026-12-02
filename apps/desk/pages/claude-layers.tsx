@@ -12,36 +12,36 @@ import { jump, spring } from "@pocketjs/framework/animation";
 import { act, desk } from "../link.ts";
 import { DECOR_STEP, decorFrame } from "../clock.ts";
 import { Btn, C, Icon, PW, Sheet } from "../ui.tsx";
-import { fit, lower, setSelected, shown } from "./claude-lib.ts";
+import { agentsStore, agentsTickStore, fit, harnessIcon, lower, setSelected, shown } from "./claude-lib.ts";
 
-/** Bottom sheet for a request held by deckd's gate, on pages other than CLAUDE. */
+/** Bottom sheet for a request held by deckd's gate, on pages other than AGENTS. */
 export function PermissionSheet(props: { onClaude: () => boolean; onOpen: () => void }) {
-  const p = () => desk.claude?.pending;
+  const p = () => agentsStore().pending;
   const simple = () => (p()?.kind ?? "permission") === "permission";
   const open = () => !!p() && desk.layout?.approvals !== false && !props.onClaude();
-  const left = () => desk.claudeTick?.left ?? p()?.left ?? 0;
+  const left = () => agentsTickStore().left ?? p()?.left ?? 0;
   // sheet inner width: 406 - 2×8 inset - 2×12 padding - 2 border; minus icon, buttons, gaps
   const TEXT_W = PW - 16 - 24 - 2 - 22 - 12 * 3 - (70 + 78);
   return (
     <Sheet open={open} color={C.wait}>
-      <Icon name="robot" size="2xl" color={C.wait} />
+      <Icon name={harnessIcon(p()?.harness)} size="2xl" color={C.wait} />
       <View class="flex-1 flex-col gap-[2]">
         <Text class="text-xs font-bold" style={{ textColor: C.wait }}>
-          {fit(`${lower(p()?.session) || "claude"} · ${left()}s`, TEXT_W, 12, true)}
+          {fit(`${lower(p()?.session) || "agent"} · ${left()}s`, TEXT_W, 12, true)}
         </Text>
         <Text class="text-base" style={{ textColor: C.fg }}>
           {simple() ? fit(`allow ${lower(p()?.tool) || "a tool"}?`, TEXT_W, 16) : p()?.kind === "plan" ? "approve the plan?" : "a question for you"}
         </Text>
         <Text class="text-xs font-bold" style={{ textColor: C.mute }}>
-          {simple() ? fit(p()?.summary, TEXT_W, 12, true) : "answer it on the claude page"}
+          {simple() ? fit(p()?.summary, TEXT_W, 12, true) : "answer it on the agents page"}
         </Text>
       </View>
       <Show
         when={simple()}
         fallback={<Btn label="open →" kind="wait" w={100} h={34} onPress={() => props.onOpen()} />}
       >
-        <Btn label="deny" w={70} h={34} onPress={() => act("claude.permit", { id: p()?.id, allow: false })} />
-        <Btn label="allow" kind="wait" w={78} h={34} onPress={() => act("claude.permit", { id: p()?.id, allow: true })} />
+        <Btn label="deny" w={70} h={34} onPress={() => act("agent.permit", { id: p()?.id, allow: false })} />
+        <Btn label="allow" kind="wait" w={78} h={34} onPress={() => act("agent.permit", { id: p()?.id, allow: true })} />
       </Show>
     </Sheet>
   );
@@ -55,7 +55,7 @@ export function AttentionLayer(props: { onOpen: () => void; onClaude: () => bool
   let t = 99;
   let toastUntil = 0;
   let toastShown = false;
-  const a = () => desk.claude?.alert ?? {};
+  const a = () => agentsStore().alert ?? {};
   const hidden = () => props.onClaude() && a().session === shown();
   onFrame(() => {
     const cur = a().seq ?? 0;
@@ -96,9 +96,9 @@ export function AttentionLayer(props: { onOpen: () => void; onClaude: () => bool
             props.onOpen();
           }}
         >
-          <Icon name="robot" size="base" color={C.onWait} />
+          <Icon name={harnessIcon(a().harness)} size="base" color={C.onWait} />
           <Text class="text-sm" style={{ textColor: C.onWait }}>
-            {fit(`${lower(a().name) || "claude"} ${lower(a().reason) || "needs you"}`, TEXT_W, 14)}
+            {fit(`${lower(a().name) || "agent"} ${lower(a().reason) || "needs you"}`, TEXT_W, 14)}
           </Text>
           <Text class="text-xs font-bold" style={{ textColor: C.onWait }}>
             view →

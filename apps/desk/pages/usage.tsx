@@ -293,7 +293,19 @@ export function UsagePage(props: { active: () => boolean }) {
   const projTitle = () => (!week() ? "PROJECTS" : Array.isArray(u().projects7d) ? "PROJECTS · 7D" : "PROJECTS · TODAY");
 
   // headline
-  const headTitle = () => (week() ? "OUTPUT TOKENS · 7 DAYS" : "OUTPUT TOKENS · TODAY");
+  const sourceNote = () => {
+    const hs = (week() ? u().byHarness7d : u().byHarness) as { name: string; pct: number }[] | undefined;
+    const hosts = (week() ? u().byHost7d : u().byHost) as { name: string; pct: number }[] | undefined;
+    if (Array.isArray(hs) && hs.length > 1) {
+      return hs
+        .slice(0, 2)
+        .map((x) => `${clip(x.name, 6)} ${x.pct}%`)
+        .join(" · ");
+    }
+    if (Array.isArray(hosts) && hosts.length > 1) return `${hosts.length} hosts`;
+    return undefined;
+  };
+  const headTitle = () => (sourceNote() ? "OUTPUT" : week() ? "OUTPUT · 7D" : "OUTPUT · TODAY");
   const headNum = () => (week() ? big(weekTotal()) : big(out()));
   const headSide = (): [string, string] =>
     week()
@@ -301,11 +313,10 @@ export function UsagePage(props: { active: () => boolean }) {
       : [`${int(u().sessions)} ${int(u().sessions) === 1 ? "session" : "sessions"}`, model() ?? " "];
   const headLine = () => {
     if (week()) {
-      const b = busiest();
       const ds = days();
-      return weekTotal() > 0 ? `today ${short(ds.at(-1)?.out ?? 0)} · since ${clip(ds[0]?.d, 3)}` : "no claude code use this week";
+      return weekTotal() > 0 ? `today ${short(ds.at(-1)?.out ?? 0)} · since ${clip(ds[0]?.d, 3)}` : "no agent use this week";
     }
-    if (idleToday()) return "no claude code use yet today";
+    if (idleToday()) return "no agent use yet today";
     return `${short(tok(u().input))} read · ${int(u().cacheHit)}% cached · ${count(int(u().messages))} msgs`;
   };
   const model = () => (typeof u().model === "string" && u().model ? clip(u().model, 12) : undefined);
@@ -326,7 +337,7 @@ export function UsagePage(props: { active: () => boolean }) {
     <View class="flex-col" style={{ width: PW, height: PH, gap: GAP, paddingL: M, paddingR: M, paddingT: M, paddingB: M }}>
       {/* headline + range switch */}
       <View class="flex-row items-start" style={{ gap: 10 }}>
-        <TBox title={headTitle()} w={PW - 2 * M - 10 - SEG_W}>
+        <TBox title={headTitle()} right={sourceNote()} w={PW - 2 * M - 10 - SEG_W}>
           <View class="flex-row items-end justify-between">
             <Text class="text-4xl leading-[38]" style={{ height: 38, textColor: idle() ? C.mute : accent() }}>
               {headNum()}

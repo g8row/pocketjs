@@ -87,8 +87,9 @@ function Wave() {
 export function Rail() {
   const clock = () => desk.clock ?? {};
   const date = () => lower(clock().date).split(" ");
-  const sessions = () => (desk.claude?.sessions ?? []).length;
-  const waiting = () => desk.claude?.counts?.waiting ?? 0;
+  const ag = () => desk.agents ?? desk.claude ?? {};
+  const sessions = () => (ag().sessions ?? []).length;
+  const waiting = () => ag().counts?.waiting ?? 0;
   const tab = () => desk.tablet ?? {};
   return (
     <View class="h-full relative overflow-hidden" style={{ width: SAFE_X }}>
@@ -102,7 +103,7 @@ export function Rail() {
           <Text class="text-sm text-[#b3b3b3]">{date().slice(1).join(" ") || " "}</Text>
           <View class="h-[6]" />
           {/* below y 192 the pocket ends at x 54 (zone C): keep these rows short */}
-          <Text class={T.monoSm}>claude</Text>
+          <Text class={T.monoSm}>agents</Text>
           <View class="flex-row items-center gap-[4]">
             <View class="w-[6] h-[6] rounded-[2]" style={{ bgColor: waiting() > 0 ? WAIT : sessions() > 0 ? accent() : "#4a4a4a" }} />
             <Text class="text-xs font-bold" style={{ textColor: waiting() > 0 ? WAIT : "#b3b3b3" }}>

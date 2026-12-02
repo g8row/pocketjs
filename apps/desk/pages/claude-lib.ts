@@ -120,6 +120,17 @@ export { shown, setShown };
 // ---- small formatters -----------------------------------------------------------------------
 
 export const lower = (s: unknown): string => (typeof s === "string" ? s.toLowerCase() : "");
+/** Read the agents store (falls back to legacy `desk.claude` for older mocks). */
+export const agentsStore = () => (desk.agents ?? desk.claude ?? {}) as Record<string, any>;
+export const agentsTickStore = () => (desk.agentsTick ?? desk.claudeTick ?? {}) as Record<string, any>;
+/** Icon name in nf.ts for a given agent harness. */
+export const harnessIcon = (h: unknown): string => {
+  const s = lower(h);
+  if (s === "claude") return "spark";
+  if (s === "gemini") return "bolt";
+  if (s === "opencode") return "code";
+  return "robot";
+};
 /** The host's OS name for prose ("on linux", "on mac"; DESIGN.md §2). */
 export const hostOs = (): string => {
   const os = lower(desk.host?.os);
@@ -131,7 +142,7 @@ export function createCountdown(sid: () => string, held: () => any) {
   let firstId = "";
   let first = 1;
   const left = (): number => {
-    const t = desk.claudeTick?.held?.[sid()];
+    const t = agentsTickStore().held?.[sid()];
     return Math.max(0, Math.round(typeof t === "number" ? t : held()?.left ?? 0));
   };
   const frac = (): number => {
