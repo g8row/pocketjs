@@ -16,11 +16,11 @@
 // its inner end ("round outside, tight in the middle"). The outline is drawn as two opaque layers (outline
 // colour, then the fill inset by 1 px) so the overlapping boxes leave no seams.
 
-import { For, Show, createMemo } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { Text, View, type NodeMirror } from "@pocketjs/framework/components";
 import { act, desk } from "../link.ts";
 import { TILE_HEX, accent } from "../theme.ts";
-import { C, Icon, PH, PW, TBox, squish } from "../ui.tsx";
+import { C, Icon, PANE_X, PANE_Y, PH, PW, Slider, TBox, squish } from "../ui.tsx";
 
 type Active = () => boolean;
 type Tile = any;
@@ -161,20 +161,22 @@ function Glyph(props: { t: Tile; ink: string; size: "lg" | "xl" | "2xl" | "4xl";
 
 const TIGHT = 8; // inner-end radius of a split segment
 
-/** One member of a split pill. Outer end(s) fully round, inner end(s) tight; outline via two layers. */
+/** One member of a split pill. Outer end(s) fully round, inner end(s) tight; outline via two layers.
+ *  `cover` extends TIGHT past the base's inner tangent (`rad + TIGHT`) so its outer TIGHT corner hides
+ *  inside the base's larger `rad` arc instead of meeting it at a dimple/notch. */
 function Segment(props: { t: Tile; box: Box; vertical: boolean; first: boolean; last: boolean }) {
   const p = () => paint(props.t, isOn(props.t));
   const { w, h } = props.box;
   const rad = Math.floor(Math.min(w, h) / 2);
   const len = props.vertical ? h : w;
-  const half = Math.floor(Math.min(rad + 1, len / 2));
+  const cov = Math.min(len, rad + TIGHT);
   const solo = props.first && props.last;
   const mid = !props.first && !props.last;
-  // the tight box over the inner end (none for a lone segment; a middle one is tight all over)
-  const cover: Box | null = solo || mid ? null
-    : props.vertical ? (props.first ? { x: 0, y: h - half, w, h: half } : { x: 0, y: 0, w, h: half })
-    : props.first ? { x: w - half, y: 0, w: half, h } : { x: 0, y: 0, w: half, h };
   const baseR = mid ? TIGHT : rad;
+  // the tight box over the inner end (none for a lone segment or when already tight; middle is tight all over)
+  const cover: Box | null = solo || mid || baseR <= TIGHT ? null
+    : props.vertical ? (props.first ? { x: 0, y: h - cov, w, h: cov } : { x: 0, y: 0, w, h: cov })
+    : props.first ? { x: w - cov, y: 0, w: cov, h } : { x: 0, y: 0, w: cov, h };
   return (
     <Press id={props.t.id} style={{ insetL: props.box.x, insetT: props.box.y, width: w, height: h }}>
       <View class="absolute" style={{ insetL: 0, insetT: 0, width: w, height: h, radius: baseR, bgColor: p().edge }} />
@@ -194,7 +196,9 @@ const METER = 8; // cells in the rail's level meter
 const CELL = "▃▃"; // one meter cell: lower blocks, so stacked lines leave a gap
 
 /** The level between a rail's halves: the number and a vertical block meter. Square frame (terminal style);
- *  tapping it toggles the output mute (`vol.mute`), shown as a mute icon over a dimmed meter. */
+ *  tapping it toggles the output mute (`vol.mute`), shown as a mute icon over a dimmed meter.
+ *  `bgColor` is the touch area: the engine hit-tests painted ink, so a border-only box would claim just its
+ *  1 px frame and the gaps between the number and the meter would be dead. Ground is what shows there anyway. */
 function Level(props: { level: () => number; muted: () => boolean; box: Box }) {
   let n: NodeMirror | undefined;
   const lit = () => (props.muted() ? 0 : Math.max(0, Math.min(METER, Math.round((props.level() / 100) * METER))));
@@ -202,7 +206,7 @@ function Level(props: { level: () => number; muted: () => boolean; box: Box }) {
     <View
       ref={(x: NodeMirror) => (n = x)}
       class="absolute flex-col items-center justify-center border gap-[3]"
-      style={{ insetL: props.box.x, insetT: props.box.y, width: props.box.w, height: props.box.h, borderColor: props.muted() ? C.rose : C.frame }}
+      style={{ insetL: props.box.x, insetT: props.box.y, width: props.box.w, height: props.box.h, borderColor: props.muted() ? C.rose : C.frame, bgColor: C.ground }}
       focusable
       onPress={() => {
         squish(n, 0.93);
@@ -402,16 +406,21 @@ function IconTile(props: { t: Tile; b: Box }) {
 }
 
 /** Terminal-style tile: square frame with the label in its notch and the state tag on the right; body is the
- *  icon plus a mono state word (toggles) or a prompt (plain actions). Colour = state, as on the rounded tiles. */
+ *  icon plus a mono state word (toggles) or a prompt (plain actions). Colour = state, as on the rounded tiles.
+ *  The frame paints no fill, so the Press paints the ground itself: the engine hit-tests painted ink, and
+ *  without it only the glyphs, the notch text and the 1 px frame band would answer a tap (dnd, night). */
 function TermTile(props: { t: Tile; b: Box; wide: boolean }) {
   const on = () => isOn(props.t);
   const toggle = () => typeof props.t.on === "boolean" || !!props.t.sub;
   const ink = () => (on() ? hex(props.t) : C.fg);
-  const word = () => clip(lower(props.t.sub) || " ", Math.max(3, Math.floor((props.b.w - 60) / (props.wide ? 12 : 9.6))));
+  const pad = props.wide ? 9 : 7;
+  // inner chrome: 2 px border + 2*pad + icon cell (16 px at 2xl, 24 px at 4xl) + gap (7 / 10) + 3 px breathing room
+  const used = props.wide ? 58 : 42;
+  const word = () => clip(lower(props.t.sub) || " ", Math.max(3, Math.floor((props.b.w - used) / (props.wide ? 12 : 9.6))));
   return (
-    <Press id={props.t.id} style={{ insetL: props.b.x, insetT: props.b.y, width: props.b.w, height: props.b.h }}>
-      <TBox title={clip(lower(props.t.label) || " ", Math.max(3, Math.floor((props.b.w - (toggle() ? 56 : 20)) / 7.3)))} right={toggle() ? (on() ? "[on]" : "[off]") : undefined} hot={on()} color={hex(props.t)} w={props.b.w} h={props.b.h} pad={9}>
-        <View class="flex-1 flex-row items-center gap-[10]">
+    <Press id={props.t.id} style={{ insetL: props.b.x, insetT: props.b.y, width: props.b.w, height: props.b.h, bgColor: C.ground }}>
+      <TBox title={clip(lower(props.t.label) || " ", Math.max(3, Math.floor((props.b.w - (toggle() ? 56 : 20)) / 7.3)))} right={toggle() ? (on() ? "[on]" : "[off]") : undefined} hot={on()} color={hex(props.t)} w={props.b.w} h={props.b.h} pad={pad}>
+        <View class={props.wide ? "flex-1 flex-row items-center gap-[10]" : "flex-1 flex-row items-center gap-[7]"}>
           <Icon name={props.t.icon ? iconOf(props.t) : "dot"} size={props.wide ? "4xl" : "2xl"} color={ink()} />
           <Show
             when={toggle()}
@@ -427,14 +436,70 @@ function TermTile(props: { t: Tile; b: Box; wide: boolean }) {
   );
 }
 
+/** Terminal-style slider tile: TBox with title + live % in the notch, icon + block Slider inside. */
+function SliderTile(props: { t: Tile; b: Box; active: Active }) {
+  const pad = 9;
+  const iconW = 24;
+  const gap = 8;
+  const available = () => typeof props.t.level === "number";
+  const remote = () => (available() ? Math.max(0, Math.min(1, props.t.level / 100)) : 0);
+  const [drag, setDrag] = createSignal<number | null>(null);
+  const [local, setLocal] = createSignal<{ v: number; t: number } | null>(null);
+  createEffect(() => {
+    void props.t.level;
+    setLocal(null);
+  });
+  const shown = () => {
+    const d = drag();
+    if (d !== null) return d;
+    const o = local();
+    if (o && Date.now() - o.t < 4000) return o.v;
+    return remote();
+  };
+  const on = () => available() && (shown() > 0 || !!props.t.fill);
+  const col = () => hex(props.t);
+  const ink = () => (on() ? col() : C.fg);
+  const title = () => clip(lower(props.t.label) || " ", Math.max(3, Math.floor((props.b.w - 54) / 7.3)));
+  const right = () => (available() ? `${Math.round(shown() * 100)}%` : lower(props.t.sub || "n/a"));
+  // TBox adds paddingT: 6 + 1 px border; inner content height = b.h - 8 - 2*pad; Slider touch band = 28 px.
+  const innerH = props.b.h - 8 - 2 * pad;
+  const sx = props.b.x + 1 + pad + iconW + gap;
+  const sy = props.b.y + 6 + 1 + pad + 1 + Math.floor((innerH - 28) / 2);
+  const sw = Math.max(28, props.b.w - 2 * (1 + pad) - iconW - gap);
+  return (
+    <View class="absolute" style={{ insetL: props.b.x, insetT: props.b.y, width: props.b.w, height: props.b.h, opacity: available() ? 1 : 0.55 }}>
+      <TBox title={title()} right={right()} hot={on()} color={col()} w={props.b.w} h={props.b.h} pad={pad}>
+        <View class="flex-1 flex-row items-center" style={{ gap }}>
+          <View class="items-center justify-center" style={{ width: iconW, height: 28 }}>
+            <Icon name={props.t.icon ? iconOf(props.t) : "brightness"} size="2xl" color={ink()} />
+          </View>
+          <Slider
+            x={PANE_X + sx}
+            y={PANE_Y + sy}
+            w={sw}
+            value={shown}
+            color={col()}
+            onInput={(v) => setDrag(v)}
+            onChange={(v) => {
+              setDrag(null);
+              setLocal({ v, t: Date.now() });
+              act(props.t.id, { v: Math.round(v * 100) });
+            }}
+            active={() => props.active() && available()}
+          />
+        </View>
+      </TBox>
+    </View>
+  );
+}
+
 // ---- page ------------------------------------------------------------------------------------
 
 export function DeckPage(props: { active: Active }) {
-  void props; // no per-frame work: tiles repaint from the store
   // Re-pack only when ids/spans/groups/kinds change: live fields (on, sub text, level) are read from the
   // store proxies inside each tile, so a state push repaints a label instead of rebuilding the page.
   const sig = (xs: Item[]) =>
-    xs.map((it) => `${it.tiles.map((t) => `${t.id}:${t.shape ?? ""}:${t.look ?? ""}:${t.sub ? 1 : 0}:${t.live ?? ""}:${t.icon ? 1 : 0}`).join("+")}@${it.col},${it.row},${it.w},${it.h}`).join("|");
+    xs.map((it) => `${it.tiles.map((t) => `${t.id}:${t.shape ?? ""}:${t.look ?? ""}:${t.shape === "slider" || !t.sub ? 0 : 1}:${t.live ?? ""}:${t.icon ? 1 : 0}`).join("+")}@${it.col},${it.row},${it.w},${it.h}`).join("|");
   const items = createMemo(() => pack((desk.deck?.tiles ?? []).slice(0, 12)), [], { equals: (a, b) => sig(a) === sig(b) });
   const boxes = createMemo(() => layout(items(), PW, PH));
   return (
@@ -458,6 +523,7 @@ export function DeckPage(props: { active: Active }) {
             const b = () => boxes()[i()]!;
             const t = it.tiles[0];
             if (it.tiles.length > 1) return <SplitPill tiles={it.tiles} b={b()} />;
+            if (t.shape === "slider") return <SliderTile t={t} b={b()} active={props.active} />;
             if (t.look === "term") return <TermTile t={t} b={b()} wide={it.w >= 2} />;
             if (t.shape === "circle") return <Circle t={t} b={b()} />;
             if (it.w >= 2 || t.sub || t.live) return <PillTile t={t} b={b()} wide={it.w >= 2} />;

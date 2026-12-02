@@ -287,6 +287,7 @@ export function Slider(props: {
   y: number;
   w: number;
   value: () => number;
+  color?: string;
   onInput?: (v: number) => void;
   onChange: (v: number) => void;
   active: () => boolean;
@@ -326,7 +327,7 @@ export function Slider(props: {
     <View class="flex-row items-center" style={{ width: props.w, height: H }}>
       {/* an empty part is left out (a " " placeholder would push the bar one cell wider) */}
       <Show when={n() > 0}>
-        <Text class="text-xs font-bold" style={{ textColor: drag() !== null ? C.fg : accent() }}>{"█".repeat(n())}</Text>
+        <Text class="text-xs font-bold" style={{ textColor: drag() !== null ? C.fg : (props.color ?? accent()) }}>{"█".repeat(n())}</Text>
       </Show>
       <Show when={n() < cells}>
         <Text class="text-xs font-bold" style={{ textColor: C.dim }}>{"░".repeat(cells - n())}</Text>
